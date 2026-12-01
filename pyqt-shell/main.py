@@ -1,112 +1,70 @@
 import json
 import sys
+import re
 
 from PyQt5.QtCore import QUrl, pyqtSlot, QObject
-from PyQt5.QtWidgets import (
-    QApplication,
-    QMainWindow,
-    QVBoxLayout,
-    QWidget,
-    QMessageBox,
-)
-from PyQt5.QtWebEngineWidgets import QWebEngineView
+from PyQt5.QtWidgets import QApplication, QMainWindow, QMessageBox, QVBoxLayout, QWidget
+from PyQt5.QtWebEngineWidgets import QWebEnginePage, QWebEngineView
 from PyQt5.QtWebChannel import QWebChannel
 
-MAX_BOOKMARKLET_BYTES = 256 * 1024
+
+TRUSTED_UI_SCHEME = "http"
 TRUSTED_UI_HOST = "localhost"
 TRUSTED_UI_PORT = 3000
 
 
 def is_trusted_ui_url(url):
     return (
-        url.scheme() == "http"
-        and url.host() == TRUSTED_UI_HOST
-        and url.port() == TRUSTED_UI_PORT
-    )
-
-
-def is_http_target_url(url):
-    return (
-        url.isValid()
-        and url.scheme() in ("http", "https")
-        and bool(url.host())
+        url.scheme().lower() == TRUSTED_UI_SCHEME
+        and url.host().lower() == TRUSTED_UI_HOST
+        and url.port(-1) == TRUSTED_UI_PORT
         and not url.userName()
         and not url.password()
     )
 
 
+class TrustedUiPage(QWebEnginePage):
+    def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
+        if not is_trusted_ui_url(url):
+            return False
+        return super().acceptNavigationRequest(url, navigation_type, is_main_frame)
+
+
 class PyQtBridge(QObject):
-    def __init__(self, target_browser, ui_browser, parent=None):
+    MAX_BOOKMARKLET_LENGTH = 256 * 1024
+
+    def __init__(self, ui_browser, target_browser, parent=None):
         super().__init__(parent)
+        self.ui_browser = ui_browser
         self.target_browser = target_browser
         self.ui_browser = ui_browser
 
     @pyqtSlot(str)
-    def execute(self, serialized_request):
-        # QWebChannel is reachable from page JavaScript; validate the caller URL
-        # and the full request again in native code before showing consent.
+    def execute(self, raw_code):
         if not is_trusted_ui_url(self.ui_browser.url()):
             return
-
-        try:
-            request = json.loads(serialized_request)
-        except (TypeError, ValueError):
-            return
-        if not isinstance(request, dict):
+        if not isinstance(raw_code, str) or not raw_code or len(raw_code) > self.MAX_BOOKMARKLET_LENGTH:
             return
 
-        title = request.get("title")
-        source = request.get("source")
-        if (
-            not isinstance(title, str)
-            or not title.strip()
-            or len(title) > 120
-            or not isinstance(source, str)
-            or not source.strip()
-            or len(source.encode("utf-8")) > MAX_BOOKMARKLET_BYTES
-            or any(ord(char) < 32 and char not in "\t\n\r" for char in source)
-        ):
+        clean_code = raw_code.strip()
+        clean_code = re.sub(r"^javascript:", "", clean_code, count=1, flags=re.IGNORECASE).strip()
+        if not clean_code or "\x00" in clean_code:
             return
 
         target_url = self.target_browser.url()
-        if not is_http_target_url(target_url):
-            return
-        target_origin = target_url.toString(QUrl.RemovePath | QUrl.RemoveQuery | QUrl.RemoveFragment)
-
+        page_url = target_url.toString()
         answer = QMessageBox.question(
-            self.target_browser,
+            self.parent(),
             "Run bookmarklet?",
-            (
-                "Run \"" + title.strip() + "\" on " + target_origin + "?\n\n"
-                "This script runs with the active page's privileges. It may read "
-                "or modify page content and access data available to scripts on "
-                "this origin. Continue only if you trust the source.\n\nSource preview:\n"
-                + source[:600]
-                + ("…" if len(source) > 600 else "")
-            ),
+            f"This script will execute in the active page:\n{page_url}\n\n"
+            "Bookmarklets can read and modify page content and use the page's privileges. Continue?",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
-        if answer != QMessageBox.Yes:
+        if answer != QMessageBox.Yes or self.target_browser.url() != target_url:
             return
 
-        current_url = self.target_browser.url()
-        if (
-            not is_http_target_url(current_url)
-            or current_url.scheme() != target_url.scheme()
-            or current_url.host() != target_url.host()
-            or current_url.port() != target_url.port()
-        ):
-            return
-
-        # Source is already normalized by the shared UI. Never repeatedly decode it.
-        clean_source = source.strip()
-        if clean_source.lower().startswith("javascript:"):
-            clean_source = clean_source[len("javascript:"):].strip()
-        if not clean_source:
-            return
-
-        self.target_browser.page().runJavaScript(clean_source)
+        self.target_browser.page().runJavaScript(clean_code)
 
 
 class MainWindow(QMainWindow):
@@ -116,13 +74,14 @@ class MainWindow(QMainWindow):
         self.resize(1300, 850)
 
         self.ui_browser = QWebEngineView()
+        self.ui_browser.setPage(TrustedUiPage(self.ui_browser))
         self.ui_browser.setUrl(QUrl("http://localhost:3000"))
 
         self.target_browser = QWebEngineView()
         self.target_browser.setUrl(QUrl("https://example.com"))
 
         self.channel = QWebChannel()
-        self.bridge = PyQtBridge(self.target_browser, self.ui_browser, self)
+        self.bridge = PyQtBridge(self.ui_browser, self.target_browser, self)
         self.channel.registerObject("pyqtBridge", self.bridge)
         self.ui_browser.page().setWebChannel(self.channel)
 
@@ -137,6 +96,12 @@ class MainWindow(QMainWindow):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    app.setApplicationName("Loonakulf Browser")
+
+    profile = QWebEngineProfile.defaultProfile()
+    default_user_agent = profile.httpUserAgent().strip()
+    if "Loonakulf/" not in default_user_agent:
+        profile.setHttpUserAgent(default_user_agent + " Loonakulf/1.0.0")
     window = MainWindow()
     window.show()
     sys.exit(app.exec_())

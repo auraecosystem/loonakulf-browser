@@ -43,10 +43,7 @@ test("rejects non-string, empty, control-character and oversized input", () => {
   assert.equal(normalizeBookmarkletSource(null).valid, false);
   assert.equal(normalizeBookmarkletSource("  ").valid, false);
   assert.equal(normalizeBookmarkletSource("alert(1)\0").valid, false);
-  assert.equal(
-    normalizeBookmarkletSource("x".repeat(BOOKMARKLET_LIMITS.maxSourceLength + 1)).valid,
-    false
-  );
+  assert.equal(normalizeBookmarkletSource("x".repeat(BOOKMARKLET_LIMITS.maxSourceLength + 1)).valid, false);
 });
 
 test("validates the native bridge request shape and bounds", () => {
@@ -90,9 +87,8 @@ test("rejects malformed records and overlong titles", () => {
 test("risk inspection reports heuristics without claiming safety", () => {
   const result = inspectBookmarkletRisk("fetch('/api'); document.cookie; eval('1')");
   assert.equal(result.risk, "high");
-  assert.equal(
-    result.findings.map((finding) => finding.id).join(","),
-    "cookie-access,network-request,dynamic-code"
-  );
+  assert.deepEqual([...result.findings].map((finding) => finding.id), [
+    "cookie-access", "network-request", "dynamic-code"
+  ]);
   assert.equal(inspectBookmarkletRisk("document.title").risk, "unknown");
 });

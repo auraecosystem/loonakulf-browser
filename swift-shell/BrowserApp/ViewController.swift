@@ -5,7 +5,23 @@ class ViewController: UIViewController, WKScriptMessageHandler, WKNavigationDele
     var uiWebView: WKWebView!
     var targetWebView: WKWebView!
 
-    private let maxBookmarkletBytes = 256 * 1024
+    private func isTrustedUiOrigin(_ origin: WKSecurityOrigin) -> Bool {
+        return origin.protocol == "http" &&
+            origin.host == "localhost" &&
+            origin.port == 3000
+    }
+
+    private func isTrustedUiUrl(_ url: URL?) -> Bool {
+        guard let url = url,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return false
+        }
+        return components.scheme == "http" &&
+            components.host == "localhost" &&
+            components.port == 3000 &&
+            components.user == nil &&
+            components.password == nil
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -28,42 +44,10 @@ class ViewController: UIViewController, WKScriptMessageHandler, WKNavigationDele
         self.view.addSubview(uiWebView)
 
         targetWebView = WKWebView(
-            frame: CGRect(
-                x: 0,
-                y: 300,
-                width: self.view.frame.width,
-                height: self.view.frame.height - 300
-            )
+            frame: CGRect(x: 0, y: 300, width: self.view.frame.width, height: self.view.frame.height - 300)
         )
-        targetWebView.navigationDelegate = self
         targetWebView.load(URLRequest(url: URL(string: "https://example.com")!))
         self.view.addSubview(targetWebView)
-    }
-
-    private func isTrustedUiOrigin(_ origin: WKSecurityOrigin) -> Bool {
-        return origin.protocol == "http" &&
-            origin.host == "localhost" &&
-            origin.port == 3000
-    }
-
-    private func isHttpUrl(_ url: URL?) -> Bool {
-        guard let url = url,
-              let scheme = url.scheme?.lowercased(),
-              let host = url.host,
-              !host.isEmpty else {
-            return false
-        }
-        return (scheme == "http" || scheme == "https") && url.user == nil && url.password == nil
-    }
-
-    private func originString(_ url: URL) -> String? {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return nil
-        }
-        components.path = ""
-        components.query = nil
-        components.fragment = nil
-        return components.string
     }
 
     func webView(
@@ -71,75 +55,61 @@ class ViewController: UIViewController, WKScriptMessageHandler, WKNavigationDele
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
-        guard let url = navigationAction.request.url else {
-            decisionHandler(.cancel)
+        guard webView === uiWebView else {
+            decisionHandler(.allow)
             return
         }
-
-        if webView === uiWebView {
-            let trusted = url.scheme == "http" &&
-                url.host == "localhost" &&
-                url.port == 3000
-            decisionHandler(trusted ? .allow : .cancel)
-            return
-        }
-
-        decisionHandler(isHttpUrl(url) ? .allow : .cancel)
+        decisionHandler(isTrustedUiUrl(navigationAction.request.url) ? .allow : .cancel)
     }
 
-    func userContentController(
-        _ userContentController: WKUserContentController,
-        didReceive message: WKScriptMessage
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
     ) {
+        guard webView === uiWebView else {
+            decisionHandler(.allow)
+            return
+        }
+        decisionHandler(isTrustedUiUrl(navigationResponse.response.url) ? .allow : .cancel)
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "bookmarkletBridge",
               message.frameInfo.isMainFrame,
               isTrustedUiOrigin(message.frameInfo.securityOrigin),
-              let request = message.body as? [String: Any],
-              let title = request["title"] as? String,
-              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              title.count <= 120,
-              let source = request["source"] as? String,
-              !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              source.utf8.count <= maxBookmarkletBytes,
-              !source.unicodeScalars.contains(where: { $0.value < 32 && $0.value != 9 && $0.value != 10 && $0.value != 13 }),
-              let targetUrl = targetWebView.url,
-              isHttpUrl(targetUrl),
-              let targetOrigin = originString(targetUrl) else {
+              let rawCode = message.body as? String,
+              !rawCode.isEmpty,
+              rawCode.utf8.count <= 256 * 1024 else {
             return
         }
 
+        var cleanCode = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanCode.range(of: "^javascript:", options: [.regularExpression, .caseInsensitive]) != nil {
+            cleanCode = String(cleanCode.dropFirst("javascript:".count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !cleanCode.isEmpty, !cleanCode.contains("\0"),
+              let targetUrl = targetWebView.url else {
+            return
+        }
+
+        let origin = URLComponents(url: targetUrl, resolvingAgainstBaseURL: false)
+        let targetLabel = origin?.host ?? "the active page"
         let alert = UIAlertController(
             title: "Run bookmarklet?",
-            message: "Run \"" + title + "\" on " + targetOrigin + "? This script runs with the active page's privileges. It may read or modify page content and access data available to scripts on this origin. Continue only if you trust the source.\n\nSource preview:\n" + String(source.prefix(600)) + (source.count > 600 ? "…" : ""),
+            message: "This script will execute on \(targetLabel). Bookmarklets can read and modify page content and use the page's privileges. Continue?",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Run once", style: .destructive) { [weak self] _ in
-            guard let self = self,
-                  let currentUrl = self.targetWebView.url,
-                  self.isHttpUrl(currentUrl),
-                  self.originString(currentUrl) == targetOrigin else {
-                return
-            }
-
-            var cleanSource = source.trimmingCharacters(in: .whitespacesAndNewlines)
-            if cleanSource.lowercased().hasPrefix("javascript:") {
-                cleanSource = String(cleanSource.dropFirst("javascript:".count))
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            guard !cleanSource.isEmpty else { return }
-
-            self.targetWebView.evaluateJavaScript(cleanSource) { _, error in
+        alert.addAction(UIAlertAction(title: "Run", style: .destructive) { [weak self] _ in
+            guard let self = self, self.targetWebView.url == targetUrl else { return }
+            self.targetWebView.evaluateJavaScript(cleanCode) { (_, error) in
                 if let error = error {
-                    print("Bookmarklet execution failed: " + error.localizedDescription)
+                    print("Mobile script engine error: \(error.localizedDescription)")
                 }
             }
         })
         present(alert, animated: true)
-    }
-
-    deinit {
-        uiWebView?.configuration.userContentController
-            .removeScriptMessageHandler(forName: "bookmarkletBridge")
     }
 }

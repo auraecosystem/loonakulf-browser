@@ -30,10 +30,11 @@ jobs:
       - name: Run platform regression tests
         working-directory: shared-react-ui
         run: npm run test:platform
+      - name: Run bookmarklet security regression tests
+        working-directory: shared-react-ui
+        run: npm run test:bookmarklets
       - name: Build React application
         working-directory: shared-react-ui
-        env:
-          BROWSERSLIST_ENV: production
         run: npm run build
 
   validate-electron-source:
@@ -42,9 +43,9 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
       - name: Set up Node.js
-        uses: actions/setup-node@v4
         with:
           node-version: 20
+        uses: actions/setup-node@v4
       - name: Validate Electron JavaScript syntax
         run: |
           node --check electron-shell/main.js

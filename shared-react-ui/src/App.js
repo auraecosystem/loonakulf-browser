@@ -1,30 +1,29 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./db";
 import { createBookmarkletRecord, validateBookmarkletRequest } from "./bookmarks/runtime";
 import {
-  auditScriptSecurityRisks,
   processAndValidateBookmarklet,
+  auditScriptSecurityRisks,
 } from "./parser";
 import {
-  detectCapabilities,
-  getUserAgentClientHints,
   parseUserAgent,
-} from "./platform";
+  detectCapabilities,
+} from "./platform/ua-parser";
 
 const UA_PROFILES = {
   DESKTOP_CHROME: {
-    label: "🖥️ Desktop Chrome",
+    label: "Desktop Chrome",
     string:
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
   },
   IPHONE_CHROME: {
-    label: "📱 iPhone Chrome (iOS)",
+    label: "iPhone Chrome (iOS 27)",
     string:
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/155.0.8059.37 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/155.0.8059.37 Mobile/15E148 Safari/604.1",
   },
   IPHONE_SAFARI: {
-    label: "🍏 iPhone Safari",
+    label: "iPhone Safari",
     string:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
   },
@@ -73,120 +72,80 @@ export default function App() {
   const [editingId, setEditingId] = useState(null);
   const [inspectingId, setInspectingId] = useState(null);
   const [editTitle, setEditTitle] = useState("");
-  const [editCategory, setEditCategory] = useState("General");
+  const [editCategory, setEditCategory] = useState("");
   const [editRawCode, setEditRawCode] = useState("");
   const [editError, setEditError] = useState("");
   const [scratchpadCode, setScratchpadCode] = useState("");
   const [proxyIp, setProxyIp] = useState("");
   const [proxyPort, setProxyPort] = useState("");
   const [isProxyActive, setIsProxyActive] = useState(false);
-  const [platform, setPlatform] = useState(null);
-  const [capabilities, setCapabilities] = useState(null);
-  const [highEntropyEnabled, setHighEntropyEnabled] = useState(false);
-
   const bookmarklets = useLiveQuery(() => db.bookmarklets.toArray(), []) || [];
-  const categories = useMemo(
-    () => ["ALL", ...new Set(bookmarklets.map((item) => item.category || "General"))],
-    [bookmarklets],
-  );
-  const filtered = useMemo(
-    () =>
-      bookmarklets.filter(
-        (item) =>
-          (selectedCategory === "ALL" ||
-            (item.category || "General") === selectedCategory) &&
-          String(item.title || "")
-            .toLowerCase()
-            .includes(searchQuery.toLowerCase()),
-      ),
-    [bookmarklets, selectedCategory, searchQuery],
+
+  const actualUa = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  const detectedPlatform = useMemo(() => parseUserAgent(actualUa), [actualUa]);
+  const capabilities = useMemo(
+    () => detectCapabilities(typeof window !== "undefined" ? window : null),
+    []
   );
 
-  const appendToConsole = (type, message) => {
+  const appendToConsole = useCallback((type, message) => {
     setLogs((previous) =>
       [
         {
-          id: `${Date.now()}-${Math.random()}`,
+          id: Date.now() + Math.random(),
           timestamp: new Date().toLocaleTimeString(),
           type,
           text: String(message),
         },
         ...previous,
-      ].slice(0, 50),
+      ].slice(0, 50)
     );
-  };
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    const refreshPlatform = async (includeHighEntropy = false) => {
-      const hints = await getUserAgentClientHints(window.navigator, { includeHighEntropy });
-      if (!active) return;
-      setPlatform(parseUserAgent(window.navigator.userAgent, hints || {}));
-      setCapabilities(detectCapabilities(window));
-    };
-    refreshPlatform(false);
-    const handleOnline = () => setCapabilities(detectCapabilities(window));
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOnline);
-    const handleNativeLogs = (event) => {
-      if (event.data?.type === "NATIVE_CONSOLE_LOG") {
-        appendToConsole(event.data.logType, event.data.message);
-      }
-    };
-    window.addEventListener("message", handleNativeLogs);
-    window.updateBrowserAddressBar = (url) => {
+    const handleAddress = (url) => {
       setCurrentUrl(url);
       setInputUrl(url);
     };
-
-    // Qt WebChannel requires its small client library before the registered
-    // QObject can be accessed from the React page.
-    let pyqtChannelScript = null;
-    const connectPyQtChannel = () => {
-      if (!active || !window.qt?.webChannelTransport || !window.QWebChannel) return;
-      new window.QWebChannel(window.qt.webChannelTransport, (channel) => {
-        if (active) window.pyqtBridge = channel.objects.pyqtBridge;
-      });
+    const handleNativeLogs = (event) => {
+      const payload = event.data;
+      if (payload && payload.type === "NATIVE_CONSOLE_LOG") {
+        appendToConsole(payload.logType || "log", payload.message || "");
+      }
     };
-    if (window.qt?.webChannelTransport && !window.QWebChannel) {
-      pyqtChannelScript = document.createElement("script");
-      pyqtChannelScript.src = "qrc:///qtwebchannel/qwebchannel.js";
-      pyqtChannelScript.onload = connectPyQtChannel;
-      document.head.appendChild(pyqtChannelScript);
-    } else {
-      connectPyQtChannel();
-    }
+
+    window.updateBrowserAddressBar = handleAddress;
+    window.addEventListener("message", handleNativeLogs);
+    const removeUrlListener = window.browserAPI?.onTargetUrlChanged?.(handleAddress);
+    const removeLogListener = window.browserAPI?.onRuntimeConsoleLog?.((entry) =>
+      appendToConsole(entry.type || "log", entry.message || "")
+    );
 
     return () => {
-      active = false;
-      pyqtChannelScript?.remove();
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOnline);
       window.removeEventListener("message", handleNativeLogs);
+      if (typeof removeUrlListener === "function") removeUrlListener();
+      if (typeof removeLogListener === "function") removeLogListener();
       delete window.updateBrowserAddressBar;
       delete window.pyqtBridge;
     };
-  }, []);
+  }, [appendToConsole]);
 
-  const handleExecute = async (code, scriptTitle = "Quick script") => {
-    const checked = validateBookmarkletRequest({ title: scriptTitle, source: code });
-    if (!checked.valid) {
-      appendToConsole("error", checked.error);
+  const handleExecute = (code) => {
+    const audit = auditScriptSecurityRisks(code);
+    const findings = audit.warnings.length
+      ? audit.warnings.join("\n\n")
+      : "No known high-risk patterns were detected. Static checks cannot prove a script is safe.";
+    const targetOrigin = (() => {
+      try { return new URL(currentUrl).origin; } catch (_error) { return "the active page"; }
+    })();
+    const approved = window.confirm(
+      `BOOKMARKLET PERMISSION\n\nTarget: ${targetOrigin}\n\n${findings}\n\nBookmarklets run with the active page's privileges and may read or change page data. Continue?`,
+    );
+    if (!approved) {
+      appendToConsole("info", "Bookmarklet execution cancelled.");
       return;
     }
 
-    const request = checked.request;
-    const audit = auditScriptSecurityRisks(request.source);
-    if (audit.findings.length) {
-      appendToConsole(
-        "warning",
-        "Static review findings (not a safety verdict): " +
-          audit.warnings.join(" "),
-      );
-    }
-
-    // Native shells display the authoritative confirmation dialog and validate
-    // the active page again immediately before execution.
     if (window.webkit?.messageHandlers?.bookmarkletBridge) {
       window.webkit.messageHandlers.bookmarkletBridge.postMessage(request);
     } else if (window.browserAPI?.runBookmarklet) {
@@ -202,41 +161,42 @@ export default function App() {
     } else if (window.pyqtBridge?.execute) {
       window.pyqtBridge.execute(JSON.stringify(request));
     } else {
-      appendToConsole("info", "No native execution bridge; script was not executed.");
+      appendToConsole("info", "No native browser bridge is connected.");
     }
   };
 
-  const sendNavAction = (action, targetUrl) => {
-    if (action === "GOTO") {
-      const safeUrl = normalizeNavigationUrl(targetUrl);
-      if (!safeUrl) {
-        appendToConsole("error", "Only valid HTTP and HTTPS navigation URLs are allowed.");
-        return;
-      }
-      if (window.browserAPI?.sendNavAction) {
-        window.browserAPI.sendNavAction({ action, url: safeUrl });
-      } else {
-        appendToConsole("info", "Navigation bridge is unavailable in this environment.");
-      }
-      setCurrentUrl(safeUrl);
-      setInputUrl(safeUrl);
+  const sendNavAction = (action, targetUrl = null) => {
+    if (action === "GOTO" && targetUrl) {
+      const destination = /^(https?:\/\/)/i.test(targetUrl)
+        ? targetUrl
+        : "https://" + targetUrl;
+      setCurrentUrl(destination);
+      setInputUrl(destination);
+      window.browserAPI?.sendNavAction?.({
+        type: "BROWSER_ACTION",
+        action,
+        url: destination,
+      });
       return;
     }
-    window.browserAPI?.sendNavAction?.({ action });
+    window.browserAPI?.sendNavAction?.({ type: "BROWSER_ACTION", action });
   };
 
   const handleUaChange = (key) => {
+    const profile = UA_PROFILES[key];
+    if (!profile) return;
     setActiveUaKey(key);
     window.browserAPI?.setUserAgent?.({
-      uaString: UA_PROFILES[key].string,
+      type: "SET_USER_AGENT",
+      uaString: profile.string,
     });
   };
 
   const handleSave = async (event) => {
     event.preventDefault();
-    const result = createBookmarkletRecord({ title, category, rawCode });
-    if (!result.valid) {
-      setValidationError(result.error || "The bookmarklet record did not pass validation.");
+    const result = processAndValidateBookmarklet(rawCode);
+    if (!result.isValid) {
+      setValidationError(result.error);
       return;
     }
     await db.bookmarklets.add({
@@ -251,18 +211,14 @@ export default function App() {
     setTitle("");
     setRawCode("");
     setValidationError("");
-    appendToConsole("info", "Bookmarklet saved locally.");
   };
 
   const handleUpdate = async (event) => {
     event.preventDefault();
-    const result = createBookmarkletRecord({
-      title: editTitle,
-      category: editCategory,
-      rawCode: editRawCode,
-    });
-    if (!result.valid) {
-      setEditError(result.error || "The bookmarklet record did not pass validation.");
+    const result = processAndValidateBookmarklet(editRawCode);
+    if (!result.isValid) {
+      setEditError(result.error);
+      setEditError(result.error || "The script did not pass validation.");
       return;
     }
     await db.bookmarklets.update(editingId, {
@@ -283,14 +239,14 @@ export default function App() {
     const records = await db.bookmarklets.toArray();
     const blob = new Blob(
       [JSON.stringify({ version: 1, data: records }, null, 2)],
-      { type: "application/json" },
+      { type: "application/json" }
     );
-    const objectUrl = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
-    anchor.href = objectUrl;
-    anchor.download = "loonakulf-bookmarklets-backup.json";
+    anchor.href = url;
+    anchor.download = "loonakulf-bookmarklets.json";
     anchor.click();
-    URL.revokeObjectURL(objectUrl);
+    URL.revokeObjectURL(url);
   };
 
   const handleImport = (event) => {
@@ -299,6 +255,29 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = async () => {
       try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!Array.isArray(parsed.data)) {
+          throw new Error("Backup must contain a data array.");
+        }
+        const records = parsed.data
+          .filter(
+            (item) =>
+              item &&
+              typeof item.title === "string" &&
+              typeof item.rawCode === "string"
+          )
+          .map((item) => ({
+            title: item.title,
+            category:
+              typeof item.category === "string" ? item.category : "General",
+            rawCode: item.rawCode,
+            cleanCode:
+              typeof item.cleanCode === "string" ? item.cleanCode : item.rawCode,
+          }));
+        await db.bookmarklets.bulkAdd(records);
+        appendToConsole("info", "Imported " + records.length + " bookmarklets.");
+      } catch (error) {
+        appendToConsole("error", "Import failed: " + error.message);
         const parsed = JSON.parse(String(reader.result || ""));
         if (parsed.version !== 1 || !Array.isArray(parsed.data)) {
           throw new Error("Unsupported backup format.");
@@ -332,8 +311,33 @@ export default function App() {
       } finally {
         event.target.value = "";
       }
+      event.target.value = "";
     };
     reader.readAsText(file);
+  };
+
+  const handleProxySubmit = (event) => {
+    event.preventDefault();
+    const port = Number(proxyPort);
+    if (!proxyIp.trim() || !Number.isInteger(port) || port < 1 || port > 65535) {
+      appendToConsole("error", "Enter a valid proxy host and port.");
+      return;
+    }
+    window.browserAPI?.setProxyConfig?.({
+      enabled: true,
+      rules: "http=" + proxyIp.trim() + ":" + port + ";https=" + proxyIp.trim() + ":" + port,
+    });
+    setIsProxyActive(true);
+  };
+
+  const handleClearCache = () => {
+    window.browserAPI?.clearCacheData?.();
+  };
+
+  const handleInstantInject = () => {
+    const result = processAndValidateBookmarklet(scratchpadCode);
+    if (!result.isValid) {
+      appendToConsole("error", result.error);
   };
 
   const handleProxySubmit = (event) => {
@@ -365,10 +369,15 @@ export default function App() {
     handleExecute(result.cleanCode, "Quick script");
   };
 
-  const handleClearCache = () => {
-    window.browserAPI?.clearCacheData?.();
-    appendToConsole("info", "Cache clear requested.");
-  };
+  const filtered = bookmarklets.filter(
+    (item) =>
+      (selectedCategory === "ALL" || item.category === selectedCategory) &&
+      item.title.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+  const categories = [
+    "ALL",
+    ...new Set(bookmarklets.map((item) => item.category).filter(Boolean)),
+  ];
 
   return (
     <main
@@ -378,16 +387,75 @@ export default function App() {
         maxWidth: 1200,
         margin: "0 auto",
         background: "#f8f9fa",
+        color: "#212529",
         minHeight: "100vh",
-        color: "#202124",
       }}
     >
-      <header style={{ marginBottom: 16 }}>
-        <h1 style={{ margin: "0 0 4px" }}>Loonakulf Browser</h1>
-        <p style={{ margin: 0, color: "#5f6368" }}>
-          Your bookmarklet workspace — create, inspect, organize and run personal web tools on the active page
+      <h1>Loonakulf Browser</h1>
+      <section style={{ ...panelStyle, display: "flex", gap: 8, alignItems: "center" }}>
+        <button type="button" onClick={() => sendNavAction("BACK")}>Back</button>
+        <button type="button" onClick={() => sendNavAction("FORWARD")}>Forward</button>
+        <button type="button" onClick={() => sendNavAction("RELOAD")}>Reload</button>
+        <input
+          aria-label="Address"
+          style={{ flex: 1, minWidth: 100, padding: 8 }}
+          value={inputUrl}
+          onChange={(event) => setInputUrl(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") sendNavAction("GOTO", inputUrl);
+          }}
+        />
+        <button type="button" onClick={() => sendNavAction("GOTO", inputUrl)}>Go</button>
+        <select
+          aria-label="User-Agent profile"
+          value={activeUaKey}
+          onChange={(event) => handleUaChange(event.target.value)}
+          style={{ padding: 8 }}
+        >
+          {Object.entries(UA_PROFILES).map(([key, profile]) => (
+            <option key={key} value={key}>{profile.label}</option>
+          ))}
+        </select>
+      </section>
+
+      <section style={panelStyle} aria-labelledby="platform-heading">
+        <h2 id="platform-heading" style={{ marginTop: 0 }}>Platform intelligence</h2>
+        {platform ? (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+              gap: 12,
+            }}
+          >
+            <div><strong>Browser</strong><div>{platform.browser.name} {platform.browser.version || ""}</div></div>
+            <div><strong>Engine</strong><div>{platform.engine.name} {platform.engine.version || ""}</div></div>
+            <div><strong>Operating system</strong><div>{platform.os.name} {platform.os.version || ""}</div></div>
+            <div><strong>Device</strong><div>{[platform.device.vendor, platform.device.model].filter(Boolean).join(" ") || "Unidentified"} ({platform.device.type})</div></div>
+            <div><strong>CPU</strong><div>{platform.cpu.architecture || "Not exposed"}</div></div>
+            <div><strong>Detection source</strong><div>{platform.browser.source}</div></div>
+          </div>
+        ) : <p>Detecting this runtime…</p>}
+        {capabilities && (
+          <p style={{ marginBottom: 0, color: "#5f6368" }}>
+            Runtime: touch {capabilities.touch ? "yes" : "no"} · online {capabilities.online === null ? "unknown" : capabilities.online ? "yes" : "no"} · service worker {capabilities.serviceWorker ? "yes" : "no"} · Client Hints {capabilities.userAgentData ? "yes" : "no"}
+          </p>
+        )}
+        <button
+          type="button"
+          style={buttonStyle}
+          onClick={async () => {
+            setHighEntropyEnabled(true);
+            const hints = await getUserAgentClientHints(window.navigator, { includeHighEntropy: true });
+            setPlatform(parseUserAgent(window.navigator.userAgent, hints || {}));
+          }}
+        >
+          {highEntropyEnabled ? "Refresh detailed device hints" : "Request detailed device hints"}
+        </button>
+        <p style={{ color: "#6b7280", fontSize: 12, marginBottom: 0 }}>
+          Diagnostic signals only. Detailed device hints are requested only after you select the button; User-Agent data is not device identity or an authorization signal.
         </p>
-      </header>
+      </section>
 
       <div
         style={{

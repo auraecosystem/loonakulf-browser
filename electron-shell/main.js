@@ -2,39 +2,34 @@ const { app, BrowserWindow, dialog, ipcMain } = require("electron");
 const path = require("path");
 const { isValidUserAgent } = require("./platform");
 
+app.setName("Loonakulf Browser");
+
 let mainWindow;
 let targetWebpageView;
 
 const MAX_BOOKMARKLET_LENGTH = 256 * 1024;
 const ALLOWED_PROTOCOLS = new Set(["http:", "https:"]);
+const TRUSTED_UI_ORIGIN = "http://localhost:3000";
 
-function isTrustedUiSender(event) {
-  if (
-    !mainWindow ||
-    mainWindow.isDestroyed() ||
-    event.sender !== mainWindow.webContents ||
-    event.senderFrame !== event.sender.mainFrame
-  ) return false;
-
+function isTrustedUiUrl(value) {
   try {
-    const frameUrl = new URL(event.senderFrame.url);
-    return frameUrl.protocol === "http:" &&
-      frameUrl.hostname === "localhost" &&
-      frameUrl.port === "3000";
+    return new URL(value).origin === TRUSTED_UI_ORIGIN;
   } catch (_error) {
     return false;
   }
 }
 
-function isTrustedUiUrl(value) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" &&
-      url.hostname === "localhost" &&
-      url.port === "3000";
-  } catch (_error) {
-    return false;
-  }
+function isTrustedUiSender(event) {
+  const frame = event.senderFrame;
+  return Boolean(
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    event.sender === mainWindow.webContents &&
+    frame &&
+    frame === event.sender.mainFrame &&
+    frame.isMainFrame &&
+    isTrustedUiUrl(frame.url)
+  );
 }
 
 function getTargetWebContents(event) {
@@ -74,6 +69,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1300,
     height: 850,
+    title: "Loonakulf Browser",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -82,11 +78,14 @@ function createWindow() {
     },
   });
 
-  mainWindow.loadURL("http://localhost:3000");
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   mainWindow.webContents.on("will-navigate", (event, navigationUrl) => {
     if (!isTrustedUiUrl(navigationUrl)) event.preventDefault();
   });
+  mainWindow.webContents.on("will-redirect", (event, navigationUrl) => {
+    if (!isTrustedUiUrl(navigationUrl)) event.preventDefault();
+  });
+  mainWindow.loadURL(TRUSTED_UI_ORIGIN);
 
   targetWebpageView = new BrowserWindow({
     width: 1300,
@@ -100,6 +99,9 @@ function createWindow() {
     },
   });
 
+  targetWebpageView.webContents.setUserAgent(
+    withLoonakulfIdentity(targetWebpageView.webContents.getUserAgent())
+  );
   targetWebpageView.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   targetWebpageView.webContents.on("will-navigate", (event, navigationUrl) => {
     if (!parseSafeHttpUrl(navigationUrl)) event.preventDefault();
@@ -130,38 +132,47 @@ function createWindow() {
   });
 }
 
-ipcMain.handle("execute-bookmarklet", async (event, payload) => {
+ipcMain.on("execute-bookmarklet", async (event, rawCode) => {
   const contents = getTargetWebContents(event);
-  if (
-    !contents ||
-    !payload ||
-    typeof payload !== "object" ||
-    typeof payload.title !== "string" ||
-    !payload.title.trim() ||
-    payload.title.length > 120 ||
-    typeof payload.source !== "string" ||
-    !payload.source.trim() ||
-    Buffer.byteLength(payload.source, "utf8") > MAX_BOOKMARKLET_LENGTH ||
-    /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(payload.source)
-  ) {
-    console.warn("[Bookmarklet] Rejected untrusted sender or invalid request.");
-    return { ok: false, reason: "invalid-request" };
+  if (!contents || typeof rawCode !== "string" || rawCode.length === 0 || rawCode.length > MAX_BOOKMARKLET_LENGTH) {
+    console.warn("[Bookmarklet] Rejected untrusted sender or invalid payload.");
+    return;
   }
 
-  const initialUrl = parseSafeHttpUrl(contents.getURL());
-  if (!initialUrl || !mainWindow || mainWindow.isDestroyed()) {
-    return { ok: false, reason: "invalid-target" };
+  let cleanCode = rawCode.trim();
+  if (/^javascript:/i.test(cleanCode)) {
+    cleanCode = cleanCode.slice("javascript:".length).trim();
   }
-  const targetOrigin = new URL(initialUrl).origin;
+  if (!cleanCode || /[\u0000]/.test(cleanCode)) {
+    console.warn("[Bookmarklet] Rejected empty or malformed source.");
+    return;
+  }
+  const targetUrl = contents.getURL();
+  let targetOrigin = "the active page";
+  try { targetOrigin = new URL(targetUrl).origin; } catch (_error) { /* retain generic label */ }
+
   const response = await dialog.showMessageBox(mainWindow, {
     type: "warning",
     title: "Run bookmarklet?",
-    message: "Run “" + payload.title.trim() + "” on " + targetOrigin + "?",
-    detail: "This script runs with the active page’s privileges. It may read or modify page content and access data available to scripts on this origin. Only continue if you trust the source.\n\nSource preview:\n" + payload.source.slice(0, 600) + (payload.source.length > 600 ? "…" : ""),
-    buttons: ["Cancel", "Run once"],
+    message: "This bookmarklet will execute in the active page.",
+    detail: `Target: ${targetOrigin}\n\nBookmarklets can read and modify page content and use the page's privileges. Only continue if you trust this source.`,
+    buttons: ["Cancel", "Run bookmarklet"],
     defaultId: 0,
     cancelId: 0,
-    noLink: true
+    noLink: true,
+  });
+  if (
+    response.response !== 1 ||
+    contents.isDestroyed() ||
+    contents.getURL() !== targetUrl ||
+    getTargetWebContents(event) !== contents
+  ) {
+    console.info("[Bookmarklet] Execution cancelled or target changed.");
+    return;
+  }
+
+  contents.executeJavaScript(cleanCode).catch((error) => {
+    console.error("[Bookmarklet] Execution failed:", error);
   });
   if (response.response !== 1) return { ok: false, reason: "cancelled" };
 
@@ -213,7 +224,7 @@ ipcMain.on("native-user-agent-toggle", (event, payload) => {
     console.warn("[UA Switcher] Rejected untrusted sender or invalid User-Agent.");
     return;
   }
-  contents.setUserAgent(payload.uaString);
+  contents.setUserAgent(withLoonakulfIdentity(payload.uaString));
   contents.reload();
 });
 

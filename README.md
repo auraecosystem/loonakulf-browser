@@ -1,3 +1,6 @@
+<img width="499" height="306" alt="IMG_0224" src="https://github.com/user-attachments/assets/9d9ac8cf-78dc-48b3-aee5-2c2c2a850cf1" />
+<img width="2816" height="1536" alt="E7116614-35DC-46A1-B230-2706B8DDDD3E" src="https://github.com/user-attachments/assets/dcbae462-b8f3-4937-8deb-6f5fd5cb5157" />
+
 <div align="center">
 
 # Loonakulf Browser
@@ -9,7 +12,7 @@
 [![Status](https://img.shields.io/badge/status-active%20development-orange)](#project-status)
 
 [Repository](https://github.com/auraecosystem/loonakulf-browser) · [Documentation](docs/) · [Issues](https://github.com/auraecosystem/loonakulf-browser/issues) · [CI runs](https://github.com/auraecosystem/loonakulf-browser/actions)
-
+>- npm run dev
 **Hosted demo:** [Open the demo deployment](https://auraecosystem.github.io/loonakulf-browser/)  
 <sub>The Pages URL is the planned public preview. It will become available after GitHub Pages is enabled and the deployment workflow completes successfully. Until then, run the app locally using the quick-start below.</sub>
 
@@ -60,7 +63,18 @@ These are architecture illustrations, not screenshots of a completed native appl
 
 **Security status:** the feature branch now requires native confirmation for each bookmarklet run and checks the trusted local UI origin, target origin and request bounds in each shell. These shells remain prototypes: their trusted UI is currently hard-coded to `http://localhost:3000`, packaged-origin support and end-to-end tests are not complete, and consent does not make untrusted code safe. See [security and architecture notes](docs/multishell-architecture.md).
 
-## Architecture
+## Loonakulf browser identity
+
+Loonakulf has its own product identity across the shared UI and native shells. The shared interface uses the original Loonakulf orbital-L mark, browser wordmark, favicon and web-app manifest. Electron, PyQt and WKWebView append the `Loonakulf/1.0.0` product token to their runtime User-Agent.
+
+The product token identifies the browser product; it does **not** claim a proprietary rendering engine. The underlying engine is detected and reported separately (for example, Blink in Electron/Qt WebEngine and WebKit in WKWebView). Engine compatibility tokens may remain in the User-Agent where required for website compatibility. UA and Client Hints remain advisory diagnostics, never authorization signals.
+
+Brand assets and shared identity configuration live in:
+- `shared-react-ui/src/brand/identity.js`
+- `shared-react-ui/src/brand/BrandHeader.js`
+- `shared-react-ui/public/loonakulf-mark.svg`
+- `shared-react-ui/public/favicon.svg`
+- `shared-react-ui/public/manifest.webmanifest`
 
 ### System context
 
@@ -101,7 +115,14 @@ sequenceDiagram
         Shell-->>UI: Structured error
     end
 ```
-
+```ascii
+loonakulf-browser/
+├── index.html      <-- Clean HTML tags (buttons, forms, links)
+├── style.css       <-- Styling (making buttons look like links, etc.)
+└── js/
+    ├── utils.js    <-- Reusable helper functions (like isBlank)
+    └── app.js      <-- Event listeners & window actions
+```
 ### Design rules
 
 1. **One UI, multiple shells.** Shared workflows belong in `shared-react-ui`; native lifecycle and OS integration belong in the shell.
@@ -113,7 +134,7 @@ sequenceDiagram
 
 ## Repository layout
 
-```text
+```bash
 loonakulf-browser/
 ├── .github/
 │   └── workflows/
@@ -159,6 +180,7 @@ loonakulf-browser/
 │       └── ViewController.swift
 └── README.md
 ```
+>- npm run dev -- --host
 
 ## Quick start
 
@@ -173,12 +195,15 @@ loonakulf-browser/
 ```bash
 git clone https://github.com/auraecosystem/loonakulf-browser.git
 cd loonakulf-browser/shared-react-ui
+npx create-expo-app@latest
 
 npm install
 npm run start
 ```
 
-The development server is expected at [http://localhost:3000](http://localhost:3000).
+The development server is expected at [http://localhot:3000](http://locallhost.im:3000).
+
+>_http://localhost/8080
 
 ### Test and build
 
@@ -213,6 +238,8 @@ The PyQt shell uses Qt WebEngine and Qt WebChannel. The feature branch validates
 
 The Swift shell uses UIKit and WKWebView. The feature branch restricts UI navigation to the local development origin, validates main-frame messages and source bounds, asks for native per-run confirmation, and rechecks the target origin before execution. It remains a prototype; packaged UI-origin support, Xcode project integration and device testing are outstanding.
 
+<img width="2048" height="2048" alt="A8969C90-72E7-4F46-83A6-3E7BEB0B22F2" src="https://github.com/user-attachments/assets/cf88e6ca-bb98-4d20-902d-34e41a5ef707" />
+
 ## Documentation
 
 | Document | Description |
@@ -231,7 +258,7 @@ The public preview is planned for:
 
 **[https://auraecosystem.github.io/loonakulf-browser/](https://auraecosystem.github.io/loonakulf-browser/)**
 
-The preview is not considered live until the repository's GitHub Pages source is set to **GitHub Actions** and the deployment workflow succeeds. See [docs/demo.md](docs/demo.md) for the exact setup steps.
+The preview is not considered live until the repository's GitHub Pages source is set to **GitHub Actions** and the deployment workflow succeeds. See [docs/demo.md](docs/demo.md#index.html) for the exact setup steps.
 
 The hosted preview is for the shared web UI. It does not package or emulate Electron, PyQt or native iOS functionality.
 
