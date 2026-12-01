@@ -2,6 +2,8 @@ const { app, BrowserWindow, dialog, ipcMain } = require("electron");
 const path = require("path");
 const { isValidUserAgent } = require("./platform");
 
+app.setName("Loonakulf Browser");
+
 let mainWindow;
 let targetWebpageView;
 
@@ -67,6 +69,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1300,
     height: 850,
+    title: "Loonakulf Browser",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -96,6 +99,9 @@ function createWindow() {
     },
   });
 
+  targetWebpageView.webContents.setUserAgent(
+    withLoonakulfIdentity(targetWebpageView.webContents.getUserAgent())
+  );
   targetWebpageView.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   targetWebpageView.webContents.on("will-navigate", (event, navigationUrl) => {
     if (!parseSafeHttpUrl(navigationUrl)) event.preventDefault();
@@ -200,7 +206,7 @@ ipcMain.on("native-user-agent-toggle", (event, payload) => {
     console.warn("[UA Switcher] Rejected untrusted sender or invalid User-Agent.");
     return;
   }
-  contents.setUserAgent(payload.uaString);
+  contents.setUserAgent(withLoonakulfIdentity(payload.uaString));
   contents.reload();
 });
 
