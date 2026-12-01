@@ -22,9 +22,9 @@ A production bridge should be explicit, versioned and capability-based. The shar
 - `goBack()`, `goForward()`, `reload()` — browser navigation controls.
 - `clearSiteData()` — asks the shell to clear the selected browsing data scope.
 - `setProxy(config)` — validates protocol, host and port in the native shell.
-- `executeBookmarklet(code)` — privileged operation, disabled unless the shell explicitly advertises it and the user confirms the action.
+- `executeBookmarklet({ title, source })` — privileged operation. The native shell validates the caller, request size and active HTTP(S) target, then asks for per-run confirmation before execution.
 
-The shell must validate every message independently. A UI-side check is not a security boundary. Do not expose generic `eval`, arbitrary filesystem access, shell commands, or unrestricted IPC methods. Reject unknown methods, malformed payloads, oversized strings, untrusted origins and stale/destroyed web-view references.
+The shell must validate every message independently. A UI-side check is not a security boundary. Do not expose generic `eval`, arbitrary filesystem access, shell commands, or unrestricted IPC methods. Reject malformed payloads, oversized strings, untrusted origins and stale/destroyed web-view references. Bookmarklet requests must be confirmed natively for every run; consent is not a trust verdict.
 
 ## Platform identity versus capabilities
 
@@ -34,40 +34,18 @@ Request high-entropy Client Hints only after a clear user action and only for a 
 
 ## Current implementation status
 
-- **Shared React UI:** existing browser UI and platform diagnostics are present. The React entry point and HTML host document are part of this integration branch.
-- **Electron:** main/preload split and sender/payload checks exist. A native packaging manifest and complete desktop build pipeline are still needed.
-- **PyQt:** a basic two-view Qt container exists. Its current bridge forwards bookmarklet JavaScript directly to the target view; treat this as a prototype and do not ship it as a trusted production boundary.
-- **Swift:** a basic UIKit/WKWebView container exists. It still needs navigation policy, lifecycle cleanup, local asset/server strategy, and a hardened message contract before production use.
+- **Shared React UI:** bookmarklet builder, local library, bounded source normalization, bridge-request validation and heuristic risk findings are integrated. The UI sends a typed `{ title, source }` request to the native adapter. Static inspection is advisory and is not a safety verdict.
+- **Electron:** main/preload split, main-frame sender checks, localhost UI-origin restriction, bounded request validation, native per-run consent with a source preview, and target-origin recheck are implemented on this branch. The trusted UI URL is still the development server; packaged-origin support and end-to-end tests remain outstanding.
+- **PyQt:** the two-view Qt container validates the UI origin and request shape, bounds source size, asks for native per-run consent with a source preview, and rechecks the target origin before execution. It remains a prototype pending packaged-origin support and end-to-end tests.
+- **Swift:** the UIKit/WKWebView adapter restricts UI navigation, validates main-frame message origin and request bounds, asks for native per-run consent with a source preview, and rechecks the target origin. It remains a prototype pending an Xcode project, packaged-origin strategy and device testing.
 - **Backend:** no backend service is present; browser UI must not assume a remote UA endpoint.
 
 ## Recommended implementation sequence
 
-1. Stabilize the shared React build and platform regression tests.
-2. Define and test a versioned bridge contract in the shared UI.
-3. Implement the contract in Electron first, keeping privileged methods allowlisted.
-4. Port the same contract to PyQt with strict origin and payload validation.
-5. Port the contract to Swift using WKNavigationDelegate and narrowly scoped WKScriptMessageHandler methods.
-6. Add platform-specific build and smoke-test jobs only when each shell has its own dependency manifest and reproducible build instructions.
-7. Review bookmarklet execution as a separate high-risk feature before enabling it by default.
-
-
-## LMLM intelligence integration
-
-The first LMLM integration is an opt-in contextual assistant, not an autonomous
-browser controller.
-
-- The shared React UI renders the assistant panel and exposes only typed calls.
-- Electron preload exposes `getLmlmStatus()` and `askLmlm(payload)`.
-- Electron main validates the trusted UI sender and payload, then reads active
-  page text only when the user checks the explicit page-context option.
-- Electron main calls a loopback-only LMLM runtime at
-  `http://127.0.0.1:8765`.
-- The runtime delegates inference to a configured OpenAI-compatible endpoint.
-  The model API key remains in the runtime process.
-- Page content is untrusted input, is size-limited, and is not persisted by the
-  initial runtime. Model output is displayed as text and never executed.
-
-The current adapter is implemented for Electron. PyQt and Swift must receive
-separate native implementations of the same narrow contract before they can
-advertise LMLM support. No browser automation, form submission, downloads,
-wallet actions, or arbitrary native execution are granted by this integration.
+1. Keep the React production build and bookmarklet/platform regression tests green.
+2. Replace the development-server trust origin with a packaged, authenticated local UI origin in each shell.
+3. Formalize a versioned bridge contract with structured success/failure results and explicit capability discovery.
+4. Add bookmarklet version history, run history and origin-scoped permission management without persisting page content or secrets.
+5. Add end-to-end tests for user cancellation, malformed payloads, navigation races and cross-origin changes in Electron and PyQt.
+6. Add an Xcode project, compile the Swift adapter on macOS, and test the WKWebView bridge on a real iOS device.
+7. Add reproducible native packaging and release pipelines.

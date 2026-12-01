@@ -1,15 +1,18 @@
+<img width="499" height="306" alt="IMG_0224" src="https://github.com/user-attachments/assets/9d9ac8cf-78dc-48b3-aee5-2c2c2a850cf1" />
+<img width="2816" height="1536" alt="E7116614-35DC-46A1-B230-2706B8DDDD3E" src="https://github.com/user-attachments/assets/dcbae462-b8f3-4937-8deb-6f5fd5cb5157" />
+
 <div align="center">
 
 # Loonakulf Browser
 
-**A shared browser experience with native desktop and mobile shells.**
+**A bookmarklet-first browser for building, organizing and running personal web tools across desktop and mobile shells.**
 
 [![CI](https://github.com/auraecosystem/loonakulf-browser/actions/workflows/ci-build-pipeline.yml/badge.svg?branch=main)](https://github.com/auraecosystem/loonakulf-browser/actions/workflows/ci-build-pipeline.yml)
 [![Platform](https://img.shields.io/badge/UI-React%2018-61DAFB?logo=react&logoColor=white)](shared-react-ui/)
 [![Status](https://img.shields.io/badge/status-active%20development-orange)](#project-status)
 
 [Repository](https://github.com/auraecosystem/loonakulf-browser) · [Documentation](docs/) · [Issues](https://github.com/auraecosystem/loonakulf-browser/issues) · [CI runs](https://github.com/auraecosystem/loonakulf-browser/actions)
-
+>- npm run dev
 **Hosted demo:** [Open the demo deployment](https://auraecosystem.github.io/loonakulf-browser/)  
 <sub>The Pages URL is the planned public preview. It will become available after GitHub Pages is enabled and the deployment workflow completes successfully. Until then, run the app locally using the quick-start below.</sub>
 
@@ -19,11 +22,21 @@
 
 ## Overview
 
-Loonakulf Browser is a multi-shell browser project built around one shared React interface and platform-specific native containers.
+Loonakulf Browser is designed as a bookmarklet-first, multi-shell browser. Bookmarklets are a primary product primitive: users should be able to create, inspect, organize, test, run and export small tools for the active web page. A shared interface coordinates platform-specific native containers.
 
 The shared UI owns the browser-facing experience and reusable workflows. Native shells own platform lifecycle, web rendering, navigation policy and privileged operations. The goal is to avoid maintaining three separate browser interfaces while keeping platform-specific capabilities behind narrow, validated interfaces.
 
 ### Project visuals
+
+#### Browser interface concept
+
+<p align="center">
+  <img src="docs/assets/loonakulf-ui-concept.svg" alt="Loonakulf Browser desktop interface concept showing tabs, navigation, workspace tools, bookmarklets and privacy controls" width="100%" />
+</p>
+
+This is a design direction for the shared browser experience, not a screenshot or claim that every illustrated control is already implemented. It keeps the browser surface central, makes bookmarklets discoverable, and keeps privacy and permission state visible.
+
+#### System architecture
 
 <p align="center">
   <img src="docs/assets/loonakulf-architecture.svg" alt="Loonakulf Browser multi-shell architecture diagram" width="100%" />
@@ -40,17 +53,28 @@ These are architecture illustrations, not screenshots of a completed native appl
 | Area | Current implementation |
 |---|---|
 | Shared browser UI | React 18 application and shared browser dashboard |
-| Bookmarklets | Existing bookmarklet management and execution workflows |
+| Bookmarklets | Local library, builder, bounded source validation, static risk findings and native per-run consent dialogs with source previews |
 | Browser controls | Navigation, proxy and cache-control UI paths |
 | Platform intelligence | Browser, engine, OS, device and CPU identification |
 | Client Hints | Low-entropy hints and opt-in high-entropy retrieval with fallback |
-| Electron | Main/preload separation, IPC sender checks and native browser controls |
-| PyQt | Basic Qt WebEngine container prototype |
-| Swift | Basic UIKit and WKWebView container prototype |
+| Electron | Main/preload separation, trusted UI-origin checks, bounded bookmarklet IPC and native per-run confirmation |
+| PyQt | Qt WebEngine prototype with UI-origin validation, bounded requests and per-run native confirmation |
+| Swift | UIKit/WKWebView prototype with main-frame origin checks and per-run native confirmation |
 
-**Important:** the PyQt and Swift bridges are prototypes, not production security boundaries. Native bookmarklet execution is privileged and requires explicit authorization and shell-side validation. See [security and architecture notes](docs/multishell-architecture.md).
+**Security status:** the feature branch now requires native confirmation for each bookmarklet run and checks the trusted local UI origin, target origin and request bounds in each shell. These shells remain prototypes: their trusted UI is currently hard-coded to `http://localhost:3000`, packaged-origin support and end-to-end tests are not complete, and consent does not make untrusted code safe. See [security and architecture notes](docs/multishell-architecture.md).
 
-## Architecture
+## Loonakulf browser identity
+
+Loonakulf has its own product identity across the shared UI and native shells. The shared interface uses the original Loonakulf orbital-L mark, browser wordmark, favicon and web-app manifest. Electron, PyQt and WKWebView append the `Loonakulf/1.0.0` product token to their runtime User-Agent.
+
+The product token identifies the browser product; it does **not** claim a proprietary rendering engine. The underlying engine is detected and reported separately (for example, Blink in Electron/Qt WebEngine and WebKit in WKWebView). Engine compatibility tokens may remain in the User-Agent where required for website compatibility. UA and Client Hints remain advisory diagnostics, never authorization signals.
+
+Brand assets and shared identity configuration live in:
+- `shared-react-ui/src/brand/identity.js`
+- `shared-react-ui/src/brand/BrandHeader.js`
+- `shared-react-ui/public/loonakulf-mark.svg`
+- `shared-react-ui/public/favicon.svg`
+- `shared-react-ui/public/manifest.webmanifest`
 
 ### System context
 
@@ -91,7 +115,14 @@ sequenceDiagram
         Shell-->>UI: Structured error
     end
 ```
-
+```ascii
+loonakulf-browser/
+├── index.html      <-- Clean HTML tags (buttons, forms, links)
+├── style.css       <-- Styling (making buttons look like links, etc.)
+└── js/
+    ├── utils.js    <-- Reusable helper functions (like isBlank)
+    └── app.js      <-- Event listeners & window actions
+```
 ### Design rules
 
 1. **One UI, multiple shells.** Shared workflows belong in `shared-react-ui`; native lifecycle and OS integration belong in the shell.
@@ -103,7 +134,7 @@ sequenceDiagram
 
 ## Repository layout
 
-```text
+```bash
 loonakulf-browser/
 ├── .github/
 │   └── workflows/
@@ -115,7 +146,9 @@ loonakulf-browser/
 ├── docs/
 │   ├── assets/
 │   │   ├── loonakulf-architecture.svg
-│   │   └── loonakulf-runtime-flow.svg
+│   │   ├── loonakulf-runtime-flow.svg
+│   │   └── loonakulf-ui-concept.svg
+│   ├── bookmarklet-first-architecture.md
 │   ├── Dependencies.md
 │   ├── UA-parser.md
 │   ├── architecture.md
@@ -133,10 +166,13 @@ loonakulf-browser/
 │   │   └── index.html
 │   ├── src/
 │   │   ├── App.js
+│   │   ├── bookmarks/
+│   │   │   └── runtime.js
 │   │   ├── db.js
 │   │   ├── index.js
 │   │   └── platform/
 │   ├── tests/
+│   │   ├── bookmarks/
 │   │   └── platform/
 │   └── package.json
 ├── swift-shell/
@@ -144,6 +180,7 @@ loonakulf-browser/
 │       └── ViewController.swift
 └── README.md
 ```
+>- npm run dev -- --host
 
 ## Quick start
 
@@ -158,12 +195,15 @@ loonakulf-browser/
 ```bash
 git clone https://github.com/auraecosystem/loonakulf-browser.git
 cd loonakulf-browser/shared-react-ui
+npx create-expo-app@latest
 
 npm install
 npm run start
 ```
 
-The development server is expected at [http://localhost:3000](http://localhost:3000).
+The development server is expected at [http://localhot:3000](http://locallhost.im:3000).
+
+>_http://localhost/8080
 
 ### Test and build
 
@@ -180,7 +220,7 @@ npm run build
 npm run lint
 ```
 
-The CI workflow runs the platform regression suite and React production build. It also checks Electron source syntax. It does not yet produce signed native installers or prove end-to-end behavior in all three shells.
+The CI workflow runs platform and bookmarklet regression tests, a React production build, Electron syntax checks and a Python syntax check. CI must confirm the current branch before this work is considered validated. It does not compile the iOS target, produce signed native installers or prove end-to-end behavior in all three shells.
 
 ## Platform shells
 
@@ -188,22 +228,23 @@ The CI workflow runs the platform regression suite and React production build. I
 
 The Electron shell contains the main process, preload bridge and platform helpers.
 
-Current source includes sender/frame checks, URL and proxy input validation, and allowlisted browser-control actions. Before production use, enforce a strict trusted UI origin, navigation/redirect policy and a packaged application loading strategy. A complete Electron packaging manifest and release pipeline are still outstanding.
+Current source includes sender/frame and localhost UI-origin checks, navigation restrictions, URL and proxy validation, allowlisted browser-control actions, bounded bookmarklet requests and a native per-run confirmation that displays the target origin and a source preview. The trusted UI origin is currently the development server; packaged-origin support, complete end-to-end tests, an Electron packaging manifest and a release pipeline remain outstanding.
 
 ### PyQt — desktop prototype
 
-The PyQt shell uses Qt WebEngine and Qt WebChannel. Its current bookmarklet forwarding path can execute code in the target page and must not be treated as a trusted production bridge.
-
-Production work requires strict origin checks, message schemas, method allowlisting, payload limits, permission checks and lifecycle handling.
+The PyQt shell uses Qt WebEngine and Qt WebChannel. The feature branch validates the local UI origin and request shape, bounds the source, asks for native per-run confirmation with a target-origin/source preview, and rechecks the target origin before execution. It remains a prototype; packaged-origin support, navigation hardening and end-to-end tests are outstanding.
 
 ### Swift — iOS prototype
 
-The Swift shell uses UIKit and WKWebView. Its current script-message handler is a prototype. Production work requires navigation policy, trusted local UI loading, message-origin validation, narrowly scoped handlers and lifecycle cleanup.
+The Swift shell uses UIKit and WKWebView. The feature branch restricts UI navigation to the local development origin, validates main-frame messages and source bounds, asks for native per-run confirmation, and rechecks the target origin before execution. It remains a prototype; packaged UI-origin support, Xcode project integration and device testing are outstanding.
+
+<img width="2048" height="2048" alt="A8969C90-72E7-4F46-83A6-3E7BEB0B22F2" src="https://github.com/user-attachments/assets/cf88e6ca-bb98-4d20-902d-34e41a5ef707" />
 
 ## Documentation
 
 | Document | Description |
 |---|---|
+| [Bookmarklet-first architecture](docs/bookmarklet-first-architecture.md) | Product definition, shared runtime helpers, execution model and security requirements |
 | [Multi-shell architecture](docs/multishell-architecture.md) | Shell responsibilities, bridge contract, security rules and implementation status |
 | [Architecture notes](docs/architecture.md) | Existing architecture reference |
 | [Dependencies](docs/Dependencies.md) | Dependency and setup notes |
@@ -217,7 +258,7 @@ The public preview is planned for:
 
 **[https://auraecosystem.github.io/loonakulf-browser/](https://auraecosystem.github.io/loonakulf-browser/)**
 
-The preview is not considered live until the repository's GitHub Pages source is set to **GitHub Actions** and the deployment workflow succeeds. See [docs/demo.md](docs/demo.md) for the exact setup steps.
+The preview is not considered live until the repository's GitHub Pages source is set to **GitHub Actions** and the deployment workflow succeeds. See [docs/demo.md](docs/demo.md#index.html) for the exact setup steps.
 
 The hosted preview is for the shared web UI. It does not package or emulate Electron, PyQt or native iOS functionality.
 
@@ -225,7 +266,8 @@ The hosted preview is for the shared web UI. It does not package or emulate Elec
 
 | Milestone | Status |
 |---|---|
-| Shared React UI foundation | In progress |
+| Bookmarklet-first shared runtime and native per-run consent | Implemented on feature branch; CI and end-to-end validation pending |
+| Shared React UI foundation | Restored on this feature branch; CI validation pending |
 | Platform intelligence and regression tests | Implemented; continued validation required |
 | React production build in CI | Must remain green |
 | Versioned shared bridge contract | Specified; implementation pending |

@@ -1,3 +1,18 @@
+# Platform parser regression tests
+npm run test:platform
+
+# Production build
+npm run build
+export LMLM_RESEARCH_MODEL="research-model"
+export LMLM_ENGINEERING_MODEL="coding-model"
+export LMLM_SECURITY_MODEL="security-model"
+export LMLM_SYNTHESIS_MODEL="reasoning-model"
+# Lint source files
+npm run lint
+git clone https://github.com/auraecosystem/loonakulf-browser.git
+cd loonakulf-browser/shared-react-ui
+npm install
+npm run start
 chmod +x install.msh run.ash
 git add .
 git commit -m "Configure ESLint, Prettier, and GitHub CI Actions"
@@ -35,10 +50,21 @@ npm init -y
 npm install electron --save-dev
 npx electron main.js &
 # 1. Initialize and launch your React `
-dashboard 
+../dashboard 
 cd shared-react-ui
 npm install
 npm start &
 cd shared-react-ui
 npm install dexie
 Use code with caution.
+git clone https://github.com/auraecosystem/loonakulf-browser.git
+cd loonakulf-browser/shared-react-ui
+npm install
+npm run start
+# run the share react interface 
+git clone https://github.com/auraecosystem/loonakulf-browser.git
+cd loonakulf-browser/shared-react-ui
+npx create-expo-app@latest
+
+npm install
+npm run start
