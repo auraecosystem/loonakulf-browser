@@ -21,7 +21,8 @@
     "build": "react-scripts build",
     "lint": "eslint src/**/*.js",
     "format": "prettier --write src/**/*.js",
-    "test:platform": "node --test tests/platform/*.test.cjs"
+    "test:platform": "node --test tests/platform/*.test.cjs",
+    "test:bookmarklets": "CI=true react-scripts test --watchAll=false --runInBand"
   },
   "browserslist": {
     "production": [
@@ -31,7 +32,7 @@
     ],
     "development": [
       "last 1 chrome version",
-      "last 1 edge version",
+      "last 1 firefox version",
       "last 1 safari version"
     ]
   }

@@ -1,15 +1,18 @@
+<img width="499" height="306" alt="IMG_0224" src="https://github.com/user-attachments/assets/9d9ac8cf-78dc-48b3-aee5-2c2c2a850cf1" />
+<img width="2816" height="1536" alt="E7116614-35DC-46A1-B230-2706B8DDDD3E" src="https://github.com/user-attachments/assets/dcbae462-b8f3-4937-8deb-6f5fd5cb5157" />
+
 <div align="center">
 
 # Loonakulf Browser
 
-**A shared browser experience with native desktop and mobile shells.**
+**A bookmarklet-first browser for building, organizing and running personal web tools across desktop and mobile shells.**
 
 [![CI](https://github.com/auraecosystem/loonakulf-browser/actions/workflows/ci-build-pipeline.yml/badge.svg?branch=main)](https://github.com/auraecosystem/loonakulf-browser/actions/workflows/ci-build-pipeline.yml)
 [![Platform](https://img.shields.io/badge/UI-React%2018-61DAFB?logo=react&logoColor=white)](shared-react-ui/)
 [![Status](https://img.shields.io/badge/status-active%20development-orange)](#project-status)
 
 [Repository](https://github.com/auraecosystem/loonakulf-browser) · [Documentation](docs/) · [Issues](https://github.com/auraecosystem/loonakulf-browser/issues) · [CI runs](https://github.com/auraecosystem/loonakulf-browser/actions)
-
+>- npm run dev
 **Hosted demo:** [Open the demo deployment](https://auraecosystem.github.io/loonakulf-browser/)  
 <sub>The Pages URL is the planned public preview. It will become available after GitHub Pages is enabled and the deployment workflow completes successfully. Until then, run the app locally using the quick-start below.</sub>
 
@@ -19,11 +22,21 @@
 
 ## Overview
 
-Loonakulf Browser is a multi-shell browser project built around one shared React interface and platform-specific native containers.
+Loonakulf Browser is designed as a bookmarklet-first, multi-shell browser. Bookmarklets are a primary product primitive: users should be able to create, inspect, organize, test, run and export small tools for the active web page. A shared interface coordinates platform-specific native containers.
 
 The shared UI owns the browser-facing experience and reusable workflows. Native shells own platform lifecycle, web rendering, navigation policy and privileged operations. The goal is to avoid maintaining three separate browser interfaces while keeping platform-specific capabilities behind narrow, validated interfaces.
 
 ### Project visuals
+
+#### Browser interface concept
+
+<p align="center">
+  <img src="docs/assets/loonakulf-ui-concept.svg" alt="Loonakulf Browser desktop interface concept showing tabs, navigation, workspace tools, bookmarklets and privacy controls" width="100%" />
+</p>
+
+This is a design direction for the shared browser experience, not a screenshot or claim that every illustrated control is already implemented. It keeps the browser surface central, makes bookmarklets discoverable, and keeps privacy and permission state visible.
+
+#### System architecture
 
 <p align="center">
   <img src="docs/assets/loonakulf-architecture.svg" alt="Loonakulf Browser multi-shell architecture diagram" width="100%" />
@@ -40,7 +53,7 @@ These are architecture illustrations, not screenshots of a completed native appl
 | Area | Current implementation |
 |---|---|
 | Shared browser UI | React 18 application and shared browser dashboard |
-| Bookmarklets | Existing bookmarklet management and execution workflows |
+| Bookmarklets | Local library and builder workflows, plus shared record validation and risk-inspection helpers |
 | Browser controls | Navigation, proxy and cache-control UI paths |
 | Platform intelligence | Browser, engine, OS, device and CPU identification |
 | Client Hints | Low-entropy hints and opt-in high-entropy retrieval with fallback |
@@ -91,7 +104,14 @@ sequenceDiagram
         Shell-->>UI: Structured error
     end
 ```
-
+```ascii
+loonakulf-browser/
+├── index.html      <-- Clean HTML tags (buttons, forms, links)
+├── style.css       <-- Styling (making buttons look like links, etc.)
+└── js/
+    ├── utils.js    <-- Reusable helper functions (like isBlank)
+    └── app.js      <-- Event listeners & window actions
+```
 ### Design rules
 
 1. **One UI, multiple shells.** Shared workflows belong in `shared-react-ui`; native lifecycle and OS integration belong in the shell.
@@ -103,7 +123,7 @@ sequenceDiagram
 
 ## Repository layout
 
-```text
+```bash
 loonakulf-browser/
 ├── .github/
 │   └── workflows/
@@ -115,7 +135,8 @@ loonakulf-browser/
 ├── docs/
 │   ├── assets/
 │   │   ├── loonakulf-architecture.svg
-│   │   └── loonakulf-runtime-flow.svg
+│   │   ├── loonakulf-runtime-flow.svg
+│   │   └── loonakulf-ui-concept.svg
 │   ├── Dependencies.md
 │   ├── UA-parser.md
 │   ├── architecture.md
@@ -144,6 +165,7 @@ loonakulf-browser/
 │       └── ViewController.swift
 └── README.md
 ```
+>- npm run dev -- --host
 
 ## Quick start
 
@@ -158,12 +180,15 @@ loonakulf-browser/
 ```bash
 git clone https://github.com/auraecosystem/loonakulf-browser.git
 cd loonakulf-browser/shared-react-ui
+npx create-expo-app@latest
 
 npm install
 npm run start
 ```
 
-The development server is expected at [http://localhost:3000](http://localhost:3000).
+The development server is expected at [http://localhot:3000](http://locallhost.im:3000).
+
+>_http://localhost/8080
 
 ### Test and build
 
@@ -180,7 +205,7 @@ npm run build
 npm run lint
 ```
 
-The CI workflow runs the platform regression suite and React production build. It also checks Electron source syntax. It does not yet produce signed native installers or prove end-to-end behavior in all three shells.
+The CI workflow is configured to run platform regression tests and a React production build. The feature branch restores the shared React application component and platform parser; CI must confirm the build before this work is considered validated. It also checks Electron source syntax. It does not yet produce signed native installers or prove end-to-end behavior in all three shells.
 
 ## Platform shells
 
@@ -200,11 +225,13 @@ Production work requires strict origin checks, message schemas, method allowlist
 
 The Swift shell uses UIKit and WKWebView. Its current script-message handler is a prototype. Production work requires navigation policy, trusted local UI loading, message-origin validation, narrowly scoped handlers and lifecycle cleanup.
 
+<img width="2048" height="2048" alt="A8969C90-72E7-4F46-83A6-3E7BEB0B22F2" src="https://github.com/user-attachments/assets/cf88e6ca-bb98-4d20-902d-34e41a5ef707" />
+
 ## Documentation
 
 | Document | Description |
 |---|---|
-| [Multi-shell architecture](docs/multishell-architecture.md) | Shell responsibilities, bridge contract, security rules and implementation status |
+| [Bookmarklet-first architecture](docs/bookmarklet-first-architecture.md) | Product definition, shared runtime helpers, execution model and security requirements |\n| [Multi-shell architecture](docs/multishell-architecture.md) | Shell responsibilities, bridge contract, security rules and implementation status |
 | [Architecture notes](docs/architecture.md) | Existing architecture reference |
 | [Dependencies](docs/Dependencies.md) | Dependency and setup notes |
 | [User-Agent parser](docs/UA-parser.md) | Platform identity parsing |
@@ -217,7 +244,7 @@ The public preview is planned for:
 
 **[https://auraecosystem.github.io/loonakulf-browser/](https://auraecosystem.github.io/loonakulf-browser/)**
 
-The preview is not considered live until the repository's GitHub Pages source is set to **GitHub Actions** and the deployment workflow succeeds. See [docs/demo.md](docs/demo.md) for the exact setup steps.
+The preview is not considered live until the repository's GitHub Pages source is set to **GitHub Actions** and the deployment workflow succeeds. See [docs/demo.md](docs/demo.md#index.html) for the exact setup steps.
 
 The hosted preview is for the shared web UI. It does not package or emulate Electron, PyQt or native iOS functionality.
 
@@ -225,7 +252,7 @@ The hosted preview is for the shared web UI. It does not package or emulate Elec
 
 | Milestone | Status |
 |---|---|
-| Shared React UI foundation | In progress |
+| Bookmarklet-first shared runtime helpers | Added; integration and security hardening in progress |\n| Shared React UI foundation | Restored on this feature branch; CI validation pending |
 | Platform intelligence and regression tests | Implemented; continued validation required |
 | React production build in CI | Must remain green |
 | Versioned shared bridge contract | Specified; implementation pending |
