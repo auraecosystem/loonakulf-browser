@@ -1,3 +1,4 @@
+import json
 import sys
 import re
 
@@ -36,6 +37,7 @@ class PyQtBridge(QObject):
         super().__init__(parent)
         self.ui_browser = ui_browser
         self.target_browser = target_browser
+        self.ui_browser = ui_browser
 
     @pyqtSlot(str)
     def execute(self, raw_code):

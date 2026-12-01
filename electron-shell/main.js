@@ -174,6 +174,24 @@ ipcMain.on("execute-bookmarklet", async (event, rawCode) => {
   contents.executeJavaScript(cleanCode).catch((error) => {
     console.error("[Bookmarklet] Execution failed:", error);
   });
+  if (response.response !== 1) return { ok: false, reason: "cancelled" };
+
+  const currentUrl = parseSafeHttpUrl(contents.getURL());
+  if (
+    !currentUrl ||
+    new URL(currentUrl).origin !== targetOrigin ||
+    contents.isDestroyed()
+  ) {
+    return { ok: false, reason: "target-changed" };
+  }
+
+  try {
+    await contents.executeJavaScript(payload.source, true);
+    return { ok: true };
+  } catch (error) {
+    console.error("[Bookmarklet] Execution failed:", error);
+    return { ok: false, reason: "execution-failed" };
+  }
 });
 
 ipcMain.on("native-browser-control", (event, payload) => {
