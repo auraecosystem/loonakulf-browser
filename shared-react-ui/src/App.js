@@ -418,6 +418,8 @@ export default function App() {
         </select>
       </section>
 
+      <LmlmAssistant currentUrl={currentUrl} />
+
       <section style={panelStyle} aria-labelledby="platform-heading">
         <h2 id="platform-heading" style={{ marginTop: 0 }}>Platform intelligence</h2>
         {platform ? (
